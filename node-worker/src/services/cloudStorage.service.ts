@@ -1,42 +1,57 @@
 import { Storage } from "@google-cloud/storage";
 import * as _ from "lodash";
+import fs from "fs";
+import path from "path";
 import { Service } from "typedi";
 
 @Service()
-class CloudStorageService {
-  private storage;
-  private BUCKET_NAME;
-  constructor() {
-    const privateKey = _.replace(
+export default class CloudStorageService {
+  private async uploadToLocalStorage(
+    gifImage: Buffer,
+    storagePath: string
+  ): Promise<string> {
+    const dir = process.env.LOCAL_GIF_DIR || "/data/gifs";
+    const filePath = path.join(dir, storagePath);
+    await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.promises.writeFile(filePath, gifImage);
+    const baseUrl = (
+      process.env.GIF_PUBLIC_BASE_URL || "http://localhost:3002"
+    ).replace(/\/$/, "");
+    return `${baseUrl}/gifs/${storagePath}`;
+  }
+
+  public async uploadGif(
+    gifImage: Buffer,
+    uploadName: string
+  ): Promise<string> {
+    const storagePath = `ytgif/${uploadName}`;
+    const gcsConfigured = [
+      process.env.GCS_PROJECT_ID,
+      process.env.GCS_CLIENT_EMAIL,
       process.env.GCS_PRIVATE_KEY,
-      new RegExp("\\\\n", "g"),
-      "\n"
-    );
-    this.BUCKET_NAME = "this-or-that";
-    this.storage = new Storage({
+    ].every((value) => Boolean(value && value.trim()));
+
+    // ponytail: fallback lokal supaya GIF tetap bisa dibuat/dilihat tanpa
+    // kredensial GCS; isi GCS_* + GCS_BUCKET di node-worker/.env untuk
+    // kembali memakai Google Cloud Storage.
+    if (!gcsConfigured) {
+      return this.uploadToLocalStorage(gifImage, storagePath);
+    }
+
+    const storage = new Storage({
       projectId: process.env.GCS_PROJECT_ID,
       credentials: {
-        private_key: privateKey,
         client_email: process.env.GCS_CLIENT_EMAIL,
+        private_key: _.replace(
+          process.env.GCS_PRIVATE_KEY || "",
+          /\\n/g,
+          "\n"
+        ),
       },
     });
-  }
-
-  async uploadGif(gifImage: Buffer, uploadName: string) {
-    try {
-      const bucket = await this.storage.bucket(this.BUCKET_NAME);
-      uploadName = `ytgif/${uploadName}`;
-      const file = bucket.file(uploadName);
-      await file.save(gifImage, {
-        metadata: { contentType: "image/gif" },
-        public: true,
-        validation: "md5",
-      });
-      return `https://storage.googleapis.com/${this.BUCKET_NAME}/${uploadName}`;
-    } catch (err) {
-      throw new Error("Something went wrong while uploading image");
-    }
+    const bucket = storage.bucket(process.env.GCS_BUCKET || "this-or-that");
+    const file = bucket.file(storagePath);
+    await file.save(gifImage);
+    return `https://storage.googleapis.com/${bucket.name}/${storagePath}`;
   }
 }
-
-export default CloudStorageService;

@@ -1,0 +1,85 @@
+services:
+  # 1. Database: MongoDB
+  mongo:
+    image: mongo:4.4
+    container_name: youtube_gif_mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  # 2. Message Broker: RabbitMQ
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: youtube_gif_rabbitmq
+    ports:
+      - "5672:5672"   # Port komunikasi AMQP
+      - "15672:15672" # Port Management UI (buka localhost:15672)
+
+  # 3. Backend API (Node.js)
+  # Kode membaca DATABASE_URL_PROD/DEV & RABBITMQ_PROD/DEV (bukan MONGO_URL/RABBITMQ_URL),
+  # dipilih berdasarkan NODE_ENV — production -> service name compose, bukan localhost.
+  node-backend:
+    build:
+      context: ./node-backend
+    container_name: youtube_gif_backend
+    restart: always
+    ports:
+      - "3002:3001" # host 3001 dipakai container lain (freellmapi), backend tetap 3001 di dalam compose
+    volumes:
+      - gif_data:/data/gifs
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - DATABASE_URL_PROD=mongodb://mongo:27017/ytgif
+      - DATABASE_URL_DEV=mongodb://mongo:27017/ytgif
+      - RABBITMQ_PROD=amqp://rabbitmq
+      - RABBITMQ_DEV=amqp://rabbitmq
+      - LOCAL_GIF_DIR=/data/gifs
+    depends_on:
+      - mongo
+      - rabbitmq
+
+  # 4. Worker (Node.js Background Process)
+  # env_file menyuplai GCS_* dari node-worker/.env; environment di bawah
+  # meng-override DATABASE_URL_*/RABBITMQ_* yang isinya localhost untuk dev lokal.
+  node-worker:
+    build:
+      context: ./node-worker
+    container_name: youtube_gif_worker
+    restart: always
+    env_file:
+      - ./node-worker/.env
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL_PROD=mongodb://mongo:27017/ytgif
+      - DATABASE_URL_DEV=mongodb://mongo:27017/ytgif
+      - RABBITMQ_PROD=amqp://rabbitmq
+      - RABBITMQ_DEV=amqp://rabbitmq
+      - LOCAL_GIF_DIR=/data/gifs
+      - GIF_PUBLIC_BASE_URL=http://localhost:3002
+    depends_on:
+      - mongo
+      - rabbitmq
+    volumes:
+      - gif_data:/data/gifs
+
+  # 5. Frontend (Next.js)
+  # Kode frontend membaca NEXT_PUBLIC_BASE_URL (di-inline saat build, bukan NEXT_PUBLIC_API_URL).
+  # URL ini dipakai browser — host port backend sekarang 3002 (3001 terpakai container lain).
+  next-client:
+    build:
+      context: ./next-client
+      args:
+        - NEXT_PUBLIC_BASE_URL=http://localhost:3002
+    container_name: youtube_gif_client
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_BASE_URL=http://localhost:3002
+    depends_on:
+      - node-backend
+
+volumes:
+  mongo_data:
+  gif_data:

@@ -1,6 +1,6 @@
 import * as Boom from '@hapi/boom';
 import Container from 'typedi';
-import { CreateJobDto } from '../common/dtos/createJob.dto';
+import { CreateJobDto } from '../common/dto/createJob.dto';
 import EventEmitter from '../common/utils/eventEmitter';
 import { logger } from '../common/utils/logger';
 import { Job } from '../entities/jobs.entity';

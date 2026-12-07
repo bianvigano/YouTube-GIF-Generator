@@ -7,8 +7,9 @@ export default class RabbitMQService {
   private connection: Connection;
   private channel: Channel;
   private queueName = 'ytgif-jobs';
+  private initialized: Promise<void>;
   constructor() {
-    this.initializeService();
+    this.initialized = this.initializeService();
   }
 
   private async initializeService() {
@@ -51,6 +52,7 @@ export default class RabbitMQService {
 
   public async sendToQueue(message: string) {
     if (process.env.NODE_ENV === 'testing') return;
+    await this.initialized;
     this.channel.sendToQueue(this.queueName, Buffer.from(message), {
       persistent: true,
     });

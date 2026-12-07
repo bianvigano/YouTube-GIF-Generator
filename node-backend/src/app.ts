@@ -8,6 +8,8 @@ import morgan from 'morgan';
 import compression from 'compression';
 import swaggerUi from 'swagger-ui-express';
 import swaggerJSDoc from 'swagger-jsdoc';
+import { createConnection } from 'typeorm';
+import dbConnection from './db/connection';
 
 import Routes from './common/interfaces/routes.interface';
 
@@ -26,9 +28,20 @@ class App {
   }
 
   public async initializeApp() {
+    await this.connectToDatabase();
     this.initializeMiddlewares();
     this.initializeRoutes(this.routes);
     this.initializeSwagger();
+  }
+
+  private async connectToDatabase() {
+    try {
+      const connection = await createConnection(dbConnection);
+      await connection.driver.afterConnect();
+      logger.info('🟢 The database is connected.');
+    } catch (err) {
+      logger.error(`🔴 Unable to connect to the database: ${err}.`);
+    }
   }
 
   public listen() {
@@ -56,6 +69,7 @@ class App {
     this.app.use(compression());
     this.app.use(express.json());
     this.app.use(express.urlencoded({ extended: true }));
+    this.app.use('/gifs', express.static(process.env.LOCAL_GIF_DIR || '/data/gifs'));
     this.app.use(cookieParser(process.env.JWT_SECRET));
   }
 
